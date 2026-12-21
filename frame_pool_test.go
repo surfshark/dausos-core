@@ -106,6 +106,57 @@ func TestFlowKeyPorts(t *testing.T) {
 	})
 }
 
+func TestFlowKeyBounds(t *testing.T) {
+	t.Parallel()
+
+	t.Run("20-byte packet ignores residual pool bytes past f.n", func(t *testing.T) {
+		t.Parallel()
+
+		for _, proto := range []byte{protocolTCP, protocolUDP} {
+			hdr := ipv4{src: "10.0.0.2", dst: "93.184.216.34", proto: proto}.bytes()[:ipv4MinHeaderLen]
+
+			f1 := &Frame{b: make([]byte, 1500), n: len(hdr)}
+			f2 := &Frame{b: make([]byte, 1500), n: len(hdr)}
+			copy(f1.b, hdr)
+			copy(f2.b, hdr)
+			copy(f1.b[20:24], []byte{0x11, 0x22, 0x33, 0x44})
+			copy(f2.b[20:24], []byte{0xaa, 0xbb, 0xcc, 0xdd})
+
+			if k1, k2 := f1.flowKey(), f2.flowKey(); k1 != k2 {
+				t.Errorf("proto %d: 20-byte pooled frames produced different keys: %#x vs %#x", proto, k1, k2)
+			}
+		}
+	})
+
+	t.Run("24-byte packet still hashes ports", func(t *testing.T) {
+		t.Parallel()
+
+		a := ipv4{src: "10.0.0.2", dst: "93.184.216.34", proto: protocolTCP, sport: 51000, dport: 443}.bytes()
+		b := ipv4{src: "10.0.0.2", dst: "93.184.216.34", proto: protocolTCP, sport: 51001, dport: 443}.bytes()
+		if len(a) != 24 || len(b) != 24 {
+			t.Fatalf("expected 24-byte packets, got %d and %d", len(a), len(b))
+		}
+
+		if frameOf(a).flowKey() == frameOf(b).flowKey() {
+			t.Error("24-byte packets with different ports produced the same flow key")
+		}
+	})
+
+	t.Run("packets shorter than IPv4 header return zero", func(t *testing.T) {
+		t.Parallel()
+
+		pkt := ipv4{src: "10.0.0.2", dst: "93.184.216.34", proto: protocolTCP, sport: 51000, dport: 443}.bytes()
+		for _, n := range []int{0, 1, ipv4MinHeaderLen - 1} {
+			f := &Frame{b: make([]byte, 1500), n: n}
+			copy(f.b, pkt)
+
+			if got := f.flowKey(); got != 0 {
+				t.Errorf("len %d: flowKey() = %#x, want 0", n, got)
+			}
+		}
+	})
+}
+
 func TestShard(t *testing.T) {
 	t.Parallel()
 

@@ -15,7 +15,6 @@ import (
 const (
 	ipv4ProtocolOffset = 9
 	ipv4DstAddrOffset  = 16
-	ipv4DstAddrEnd     = 20
 	portSize           = 2
 
 	protocolTCP = 6
@@ -85,16 +84,24 @@ func (p *ChanPool) Put(f *Frame) {
 // flowKey is the same for both directions of a flow, so the server answers on
 // the stream the client sent on. Client and server must compute it the same way.
 func (f *Frame) flowKey() uint32 {
-	h := binary.BigEndian.Uint32(f.b[ipv4SrcAddrStart:ipv4SrcAddrEnd]) ^
-		binary.BigEndian.Uint32(f.b[ipv4DstAddrOffset:ipv4DstAddrEnd])
-
-	if proto := f.b[ipv4ProtocolOffset]; proto == protocolTCP || proto == protocolUDP {
-		ihl := int(f.b[0]&utils.HalfByte) << 2 // (<< 2 same as * 4)
-
-		h ^= uint32(binary.BigEndian.Uint16(f.b[ihl:]) ^ binary.BigEndian.Uint16(f.b[ihl+portSize:]))
+	p := f.b[:f.n]
+	if len(p) < ipv4MinHeaderLen {
+		return 0
 	}
 
-	// Full avalanche (murmur3 fmix32)
+	h := binary.BigEndian.Uint32(p[ipv4SrcAddrStart:]) ^ binary.BigEndian.Uint32(p[ipv4DstAddrOffset:])
+
+	if proto := p[ipv4ProtocolOffset]; proto == protocolTCP || proto == protocolUDP {
+		if ports := int(p[0]&utils.HalfByte) << 2; ports+2*portSize <= len(p) {
+			h ^= uint32(binary.BigEndian.Uint16(p[ports:]) ^ binary.BigEndian.Uint16(p[ports+portSize:]))
+		}
+	}
+
+	return fmix32(h)
+}
+
+// fmix32 is the murmur3 finaliser.
+func fmix32(h uint32) uint32 {
 	h ^= h >> 16
 	h *= 0x85ebca6b
 	h ^= h >> 13
