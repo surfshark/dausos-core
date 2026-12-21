@@ -25,12 +25,13 @@ func newTestTunnel(t *testing.T, shards, shardCap, poolCap int) (*Tunnel, *fakeT
 	}
 
 	tun := &Tunnel{
-		TUN:         fake,
 		fp:          NewChanPool(poolCap, 1500),
 		readC:       readC,
 		interceptor: &atomic.Pointer[Interceptor]{},
 		doneC:       make(chan struct{}),
 	}
+
+	tun.tun.Store(new(TUN(fake)))
 
 	t.Cleanup(func() { _ = tun.Close() })
 
@@ -362,5 +363,57 @@ func TestTunnelReinjectAfterClose(t *testing.T) {
 
 	if len(tun.fp.ch) != 1 {
 		t.Fatal("Reinject on a closed tunnel did not release the frame")
+	}
+}
+
+func TestUpdateTunRefusals(t *testing.T) {
+	t.Parallel()
+
+	dev, _, old := newTestDevice(t)
+
+	config := func() *DeviceTUNConfig {
+		return &DeviceTUNConfig{
+			Count:     1,
+			TunHandle: NewTunHandle("test0", 3),
+			AddrCIDR:  "10.0.0.2/31",
+			MTU:       1400,
+		}
+	}
+
+	if err := dev.UpdateTun(config()); err == nil {
+		t.Error("a device that was never started took a new tunnel")
+	}
+
+	dev.state = deviceStarted
+
+	if err := dev.UpdateTun(nil); err == nil {
+		t.Error("a nil config was accepted")
+	}
+
+	for name, change := range map[string]func(c *DeviceTUNConfig){
+		"no handle":              func(c *DeviceTUNConfig) { c.TunHandle = nil },
+		"handle of another type": func(c *DeviceTUNConfig) { c.TunHandle = "not a handle" },
+		"no address":             func(c *DeviceTUNConfig) { c.AddrCIDR = "" },
+		"mtu out of range":       func(c *DeviceTUNConfig) { c.MTU = 9000 },
+		"another count":          func(c *DeviceTUNConfig) { c.Count = 2 },
+	} {
+		c := config()
+		change(c)
+
+		if err := dev.UpdateTun(c); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+
+	dev.state = deviceStopped
+
+	if err := dev.UpdateTun(config()); err == nil {
+		t.Error("a stopped device took a new tunnel")
+	}
+
+	select {
+	case <-old.closed:
+		t.Error("a refused update closed the tunnel in use")
+	default:
 	}
 }
