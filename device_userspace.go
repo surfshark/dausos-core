@@ -224,6 +224,42 @@ func (d *userspaceDevice) UpdateEncryption(c *DeviceEncryptionConfig) error {
 	return nil
 }
 
+func (d *userspaceDevice) UpdateTun(c *DeviceTUNConfig) error {
+	if c == nil {
+		return errors.New("tun config is required")
+	}
+
+	d.mux.Lock()
+	defer d.mux.Unlock()
+
+	if d.state != deviceStarted {
+		return errors.New("device is not started or stopped")
+	}
+
+	if err := c.Validate(); err != nil {
+		return err
+	}
+
+	handle, ok := c.TunHandle.(*tunHandle)
+	if !ok || handle == nil {
+		return errors.New("invalid tun handle")
+	}
+
+	if c.Count != len(d.tunnels) {
+		return fmt.Errorf("invalid tun count %d; expected %d", c.Count, len(d.tunnels))
+	}
+
+	for _, t := range d.tunnels {
+		if err := t.Reconfigure(handle, c.AddrCIDR, c.MTU); err != nil {
+			return err
+		}
+
+		t.StartReading(d.tunReadersCount)
+	}
+
+	return nil
+}
+
 func (d *userspaceDevice) Stop() error {
 	d.mux.Lock()
 	defer d.mux.Unlock()

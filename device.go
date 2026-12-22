@@ -11,6 +11,7 @@ type Device interface {
 	Stop() error
 	UpdateConn(*DeviceDynamicConnConfig) error
 	UpdateEncryption(*DeviceEncryptionConfig) error
+	UpdateTun(*DeviceTUNConfig) error
 	SetInterceptor(Interceptor) error
 	RemoveInterceptor() error
 	Stats() (Stats, error)

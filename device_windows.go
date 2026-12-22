@@ -212,6 +212,10 @@ func (d *windowsDevice) UpdateEncryption(update *DeviceEncryptionConfig) error {
 	return nil
 }
 
+func (d *windowsDevice) UpdateTun(_ *DeviceTUNConfig) error {
+	return errors.New("tunnel update not supported on kernel datapath")
+}
+
 func (d *windowsDevice) SetInterceptor(_ Interceptor) error {
 	return errors.New("interceptor not supported on kernel datapath")
 }

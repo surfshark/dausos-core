@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/surfshark/dausos-core/utils"
@@ -28,6 +29,7 @@ type tunnel struct {
 	rawFD     int
 	ifName    string
 	closeOnce sync.Once
+	closed    atomic.Bool
 
 	utunV4Hdr [utunHeaderLen]byte
 	utunV6Hdr [utunHeaderLen]byte
@@ -81,6 +83,7 @@ func (t *tunnel) Write(b []byte) (int, error) {
 
 func (t *tunnel) Close() error {
 	t.closeOnce.Do(func() {
+		t.closed.Store(true)
 		_ = t.f.Close()
 	})
 
@@ -88,7 +91,7 @@ func (t *tunnel) Close() error {
 }
 
 func (t *tunnel) StopReading(_ error) bool {
-	return !t.fdAlive()
+	return t.closed.Load() || !t.fdAlive()
 }
 
 func (t *tunnel) work(

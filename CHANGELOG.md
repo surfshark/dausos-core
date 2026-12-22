@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `Device.UpdateTun` replaces the tunnel under a running device.
+
 ### Fixed
 
 - `Frame.flowKey` now bounds reads to `f.b[:f.n]` instead of reading past the received packet length into reused pool buffer bytes.
